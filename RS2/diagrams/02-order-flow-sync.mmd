@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  participant FE as Frontend / Konobar
+  participant NGX as Gateway
+  participant W as waiter-service
+  participant M as management gRPC/HTTP
+  participant K as kitchen-service
+
+  FE->>NGX: POST /api/waiter/narudzbe<br/>{ ime_stola, stavke[] }
+  NGX->>W: proxied request
+  W->>M: gRPC ValidateItems(stavke)
+  M-->>W: validne stavke + cijene
+  W->>W: INSERT narudzba + narudzba_stavke
+  W->>K: POST /internal/tickets<br/>(jedan ticket, sve stavke)
+  K-->>W: 201 ticket
+  W->>M: POST /internal/narudzba-zapis
+  W-->>FE: 201 narudžba + kuhinja.ok
+  K->>W: POST /internal/status-kuhinje<br/>(tokom pripreme)

@@ -1,0 +1,18 @@
+sequenceDiagram
+  autonumber
+  participant FE as Frontend / Konobar
+  participant W as waiter-service
+  participant M as management-service
+  participant RMQ as RabbitMQ
+  participant K as kitchen-service
+
+  FE->>W: POST /narudzbe { stavke[] }
+  W->>M: gRPC ValidateItems
+  M-->>W: OK
+  W->>W: spremi narudžbu (waiter DB)
+  W->>RMQ: publish order.created
+  RMQ->>K: consume order.created
+  K->>K: jedan ticket po narudžbi
+  K->>W: status-kuhinje (HTTP)
+  RMQ->>M: consume order.created
+  M->>M: narudzba_zapis (izvještaj)

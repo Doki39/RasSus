@@ -41,24 +41,20 @@ RabbitMQ exchange: `rassus.events` (topic).
 - **Kuhinja padne:** narudžba se sprema kod konobara (sync: poruka u odgovoru; async: event čeka u brokeru).
 - **Konobari padnu:** management i kuhinja rade na svojim podacima.
 
-## Dijagram
+## Dijagrami
 
-```mermaid
-flowchart TB
-  FE[React frontend] --> NGX[nginx :8080]
-  NGX --> M[management]
-  NGX --> W[waiter]
-  NGX --> K[kitchen]
-  M --> DBM[(postgres management)]
-  W --> DBW[(postgres waiter)]
-  K --> DBK[(postgres kitchen)]
-  W -. sync gRPC .-> M
-  W -. sync HTTP .-> K
-  W -. async .-> Q[(RabbitMQ)]
-  Q -.-> K
-  Q -.-> M
-  M -. menu.updated .-> Q
-  Q -.-> W
-```
+Glavni pregled:
 
-Skicu možeš prebaciti u [diagrams.net](https://app.diagrams.net) i spremiti kao `architecture.png`.
+![Pregled arhitekture](diagrams/01-architecture-overview.png)
+
+Svi izvori i dodatne skice (sync/async narudžba, jelovnik, otpornost):
+
+| Skica | Izvor | PNG |
+|-------|-------|-----|
+| Pregled komponenti | `diagrams/01-architecture-overview.mmd` | `diagrams/01-architecture-overview.png` |
+| Narudžba sync | `diagrams/02-order-flow-sync.mmd` | `diagrams/02-order-flow-sync.png` |
+| Narudžba async | `diagrams/03-order-flow-async.mmd` | `diagrams/03-order-flow-async.png` |
+| Sync jelovnika | `diagrams/04-menu-sync.mmd` | `diagrams/04-menu-sync.png` |
+| Pad servisa | `diagrams/05-failure-isolation.mmd` | `diagrams/05-failure-isolation.png` |
+
+Uređivanje i export: vidi `diagrams/README.md`. Kopija glavne slike za predaju: `architecture.png` u korijenu `RS2/`.

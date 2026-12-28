@@ -1,0 +1,43 @@
+flowchart TB
+  subgraph clients["Klijenti"]
+    FE["React frontend :5173"]
+  end
+
+  subgraph edge["Ulaz"]
+    NGX["nginx API gateway :8080<br/>/api/management | waiter | kitchen"]
+  end
+
+  subgraph services["Mikroservisi"]
+    M["management-service :3001<br/>jelovnik, izvještaji, postavke"]
+    W["waiter-service :3002<br/>narudžbe, jelovnik cache"]
+    K["kitchen-service :3003<br/>ticketi po narudžbi"]
+  end
+
+  subgraph data["Podaci"]
+    DBM[("PostgreSQL<br/>management")]
+    DBW[("PostgreSQL<br/>waiter")]
+    DBK[("PostgreSQL<br/>kitchen")]
+    RMQ[("RabbitMQ<br/>rassus.events")]
+  end
+
+  GRPC["gRPC MenuService :50051"]
+
+  FE --> NGX
+  NGX --> M
+  NGX --> W
+  NGX --> K
+
+  M --> DBM
+  W --> DBW
+  K --> DBK
+
+  W -. "sync: ValidateItems" .-> GRPC
+  GRPC -.-> M
+  W -. "sync: POST /internal/tickets" .-> K
+  M -. "HTTP push + menu.updated" .-> W
+  M -. "menu.updated" .-> RMQ
+  RMQ -. "menu.updated" .-> W
+  W -. "async: order.created" .-> RMQ
+  RMQ -. "order.created" .-> K
+  RMQ -. "order.created" .-> M
+  K -. "POST status-kuhinje" .-> W

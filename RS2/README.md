@@ -143,10 +143,18 @@ RS2/
 │   └── kitchen-service/
 ├── frontend_app/
 ├── postman/
+├── diagrams/                    # .mmd + .png skice arhitekture
+├── architecture.png             # glavna skica (kopija iz diagrams/)
 └── ARCHITECTURE.md
 ```
 
+## Arhitektura (skice)
+
+![Pregled arhitekture](diagrams/01-architecture-overview.png)
+
+Detalji i ostali dijagrami (sync/async, jelovnik, otpornost): **`diagrams/`** i **`ARCHITECTURE.md`**.
+
 ## Predaja
 
-- Arhitektura i komunikacija: `ARCHITECTURE.md` (+ po uputama skripte: `architecture.png` iz diagrams.net)
+- Arhitektura: `ARCHITECTURE.md`, folder `diagrams/`, `architecture.png`
 - Postman: javni workspace link u odjeljku [Javni radni prostor](#postman-http--grpc)

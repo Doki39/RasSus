@@ -1,0 +1,14 @@
+sequenceDiagram
+  autonumber
+  participant FE as Frontend Management
+  participant M as management-service
+  participant W as waiter-service
+  participant RMQ as RabbitMQ
+
+  FE->>M: POST /jelovnik (novo jelo)
+  M->>M: INSERT management.jelovnik
+  M->>W: PUT /internal/jelovnik<br/>(cijeli jelovnik, replace cache)
+  M->>RMQ: publish menu.updated
+  RMQ->>W: consume (backup / async)
+  W->>W: replace jelovnik_cache
+  FE->>W: GET /jelovnik (konobar tab)

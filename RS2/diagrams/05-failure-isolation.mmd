@@ -1,0 +1,21 @@
+flowchart LR
+  subgraph ok["Normalno"]
+    W1[waiter]
+    M1[management]
+    K1[kitchen]
+  end
+
+  subgraph mgmt_down["Management nedostupan"]
+    W2[waiter]
+    W2 --> C[(jelovnik_cache)]
+    W2 --> V[validacija iz cachea]
+    K2[kitchen radi]
+  end
+
+  subgraph kitchen_down["Kitchen nedostupan"]
+    W3[waiter]
+    W3 --> S[narudžba spremljena]
+    S --> R{sync?}
+    R -->|da| E[kuhinja.ok false]
+    R -->|async| Q[(event u brokeru)]
+  end
