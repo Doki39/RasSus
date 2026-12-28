@@ -1,0 +1,104 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    ports:
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  management-service:
+    build:
+      context: .
+      dockerfile: services/management-service/Dockerfile
+    ports:
+      - "50051:50051"
+    environment:
+      PORT: 3001
+      GRPC_PORT: 50051
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/management
+      COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      PROTO_PATH: /proto/menu.proto
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  waiter-service:
+    build:
+      context: .
+      dockerfile: services/waiter-service/Dockerfile
+    environment:
+      PORT: 3002
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/waiter
+      COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      MANAGEMENT_GRPC_URL: management-service:50051
+      MANAGEMENT_HTTP_URL: http://management-service:3001
+      KITCHEN_HTTP_URL: http://kitchen-service:3003
+      PROTO_PATH: /proto/menu.proto
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      management-service:
+        condition: service_started
+
+  kitchen-service:
+    build:
+      context: .
+      dockerfile: services/kitchen-service/Dockerfile
+    environment:
+      PORT: 3003
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/kitchen
+      COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
+      RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  gateway:
+    image: nginx:alpine
+    ports:
+      - "8080:80"
+    volumes:
+      - ./nginx/default.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      - management-service
+      - waiter-service
+      - kitchen-service
+
+  frontend:
+    build:
+      context: ./frontend_app
+      args:
+        VITE_API_URL: http://localhost:8080/api
+    ports:
+      - "5173:80"
+    depends_on:
+      - gateway
+
+volumes:
+  postgres_data:

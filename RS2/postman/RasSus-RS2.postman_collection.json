@@ -1,0 +1,175 @@
+{
+  "info": {
+    "name": "RasSus RS2 Mikroservisi",
+    "description": "Management, Konobari (waiter), Kuhinja (kitchen). HTTP preko nginx gatewaya. gRPC: Management MenuService (localhost:50051).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "gateway_url", "value": "http://localhost:8080/api" }
+  ],
+  "item": [
+    {
+      "name": "Management (HTTP)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/management/health"
+          }
+        },
+        {
+          "name": "Info",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/management/"
+          }
+        },
+        {
+          "name": "GET Jelovnik",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/management/jelovnik"
+          }
+        },
+        {
+          "name": "GET Jelo by id",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/management/jelovnik/1"
+          }
+        },
+        {
+          "name": "POST Jelovnik (novo jelo)",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"naziv\": \"Šopska salata\",\n  \"kategorija\": \"Predjelo\",\n  \"cijena\": 9.5\n}"
+            },
+            "url": "{{gateway_url}}/management/jelovnik"
+          }
+        },
+        {
+          "name": "GET Izvještaji",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/management/izvjestaji"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Konobari / Waiter (HTTP)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/waiter/health"
+          }
+        },
+        {
+          "name": "GET Jelovnik (cache)",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/waiter/jelovnik"
+          }
+        },
+        {
+          "name": "POST Sync jelovnik (gRPC pull)",
+          "request": {
+            "method": "POST",
+            "url": "{{gateway_url}}/waiter/jelovnik/sync"
+          }
+        },
+        {
+          "name": "GET Narudžbe",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/waiter/narudzbe"
+          }
+        },
+        {
+          "name": "POST Nova narudžba",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"ime_stola\": \"Stol 5\",\n  \"stavke\": [\n    { \"jeloId\": 1, \"kolicina\": 2 },\n    { \"jeloId\": 8, \"kolicina\": 1 }\n  ]\n}"
+            },
+            "url": "{{gateway_url}}/waiter/narudzbe"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Kuhinja / Kitchen (HTTP)",
+      "item": [
+        {
+          "name": "Health",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/kitchen/health"
+          }
+        },
+        {
+          "name": "GET Tickets (svi)",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/kitchen/tickets"
+          }
+        },
+        {
+          "name": "GET Tickets NOVO",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/kitchen/tickets?status=NOVO"
+          }
+        },
+        {
+          "name": "PATCH Ticket status U_PRIPREMI",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"U_PRIPREMI\"\n}"
+            },
+            "url": "{{gateway_url}}/kitchen/tickets/1/status"
+          }
+        },
+        {
+          "name": "PATCH Ticket status GOTOVO",
+          "request": {
+            "method": "PATCH",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"GOTOVO\"\n}"
+            },
+            "url": "{{gateway_url}}/kitchen/tickets/1/status"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Management gRPC (MenuService)",
+      "description": "U Postmanu: New → gRPC → Import proto `RS2/proto/menu.proto`, server `localhost:50051` (izloži port u docker-compose za predaju).",
+      "item": [
+        {
+          "name": "README gRPC",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{gateway_url}}/management/health",
+            "description": "Metode: ListMenu, GetDish, ValidateItems. Proto: RS2/proto/menu.proto"
+          }
+        }
+      ]
+    }
+  ]
+}

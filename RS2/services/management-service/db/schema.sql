@@ -1,0 +1,14 @@
+CREATE TABLE IF NOT EXISTS jelovnik (
+  id SERIAL PRIMARY KEY,
+  naziv TEXT NOT NULL,
+  kategorija TEXT NOT NULL,
+  cijena NUMERIC(10, 2) NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS narudzba_zapisi (
+  id SERIAL PRIMARY KEY,
+  narudzba_id INTEGER NOT NULL,
+  ime_stola TEXT NOT NULL,
+  ukupno NUMERIC(10, 2) NOT NULL,
+  zabiljezeno TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
