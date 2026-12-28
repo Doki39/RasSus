@@ -5,6 +5,11 @@ CREATE TABLE IF NOT EXISTS jelovnik (
   cijena NUMERIC(10, 2) NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS postavke (
+  kljuc TEXT PRIMARY KEY,
+  vrijednost TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS narudzba_zapisi (
   id SERIAL PRIMARY KEY,
   narudzba_id INTEGER NOT NULL,

@@ -1,32 +1,29 @@
-import amqp, { type Channel, type Connection } from "amqplib";
+import amqp, { type Channel, type ChannelModel } from "amqplib";
 
 export const EXCHANGE = "rassus.events";
 
-let connection: Connection | null = null;
+let connection: ChannelModel | null = null;
 let channel: Channel | null = null;
 
-export function isAsyncMode(): boolean {
-  return (process.env.COMMUNICATION_MODE ?? "sync").toLowerCase() === "async";
-}
-
 export async function getChannel(): Promise<Channel | null> {
-  if (!isAsyncMode()) {
-    return null;
-  }
   if (channel) {
     return channel;
   }
   const url = process.env.RABBITMQ_URL ?? "amqp://guest:guest@localhost:5672";
-  connection = await amqp.connect(url);
-  channel = await connection.createChannel();
-  await channel.assertExchange(EXCHANGE, "topic", { durable: true });
-  return channel;
+  try {
+    connection = await amqp.connect(url);
+    channel = await connection.createChannel();
+    await channel.assertExchange(EXCHANGE, "topic", { durable: true });
+    return channel;
+  } catch {
+    return null;
+  }
 }
 
 export async function publishEvent(routingKey: string, payload: unknown): Promise<void> {
   const ch = await getChannel();
   if (!ch) {
-    return;
+    throw new Error("RabbitMQ nedostupan");
   }
   ch.publish(EXCHANGE, routingKey, Buffer.from(JSON.stringify(payload)), {
     persistent: true,
@@ -41,6 +38,7 @@ export async function consumeEvents(
 ): Promise<void> {
   const ch = await getChannel();
   if (!ch) {
+    console.warn("RabbitMQ nedostupan — consumer nije pokrenut:", queueName);
     return;
   }
   await ch.assertQueue(queueName, { durable: true });

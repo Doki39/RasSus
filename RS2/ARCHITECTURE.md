@@ -12,14 +12,21 @@
 
 gRPC: management `50051` — `MenuService` (`proto/menu.proto`).
 
-## Sinkrona komunikacija (`COMMUNICATION_MODE=sync`)
+## Način komunikacije
 
-1. Konobar `POST /narudzbe` → gRPC `ValidateItems` (management), fallback na lokalni cache.
+Izvor istine: **management** baza, tablica `postavke`, ključ `komunikacija` (`sync` | `async`).
+
+- Promjena: `PUT /api/management/postavke/komunikacija` ili frontend (Sinkrono / Asinkrono).
+- Waiter i kitchen povremeno čitaju tu postavku preko HTTP-a; env `COMMUNICATION_MODE` u Dockeru je fallback.
+
+## Sinkrona komunikacija (`sync`)
+
+1. Konobar `POST /narudzbe` (jedan zahtjev, polje `stavke[]`) → gRPC `ValidateItems` (management), fallback na lokalni cache.
 2. Spremi narudžbu u `waiter` bazu.
-3. HTTP `POST` na kitchen `/internal/tickets`.
+3. HTTP `POST` na kitchen `/internal/tickets` — **jedan ticket po narudžbi** (sve stavke u JSON polju).
 4. HTTP `POST` na management `/internal/narudzba-zapis` (ne blokira ako management padne).
 
-## Asinkrona komunikacija (`COMMUNICATION_MODE=async`)
+## Asinkrona komunikacija (`async`)
 
 RabbitMQ exchange: `rassus.events` (topic).
 

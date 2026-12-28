@@ -7,7 +7,7 @@ const protoPath =
   process.env.PROTO_PATH ?? path.join(__dirname, "../../../../proto/menu.proto");
 
 const packageDefinition = protoLoader.loadSync(protoPath, {
-  keepCase: false,
+  keepCase: true,
   longs: String,
   enums: String,
   defaults: true,
@@ -36,7 +36,7 @@ export function validateItemsGrpc(
       {
         stavke: stavke.map((s) => ({ jelo_id: s.jeloId, kolicina: s.kolicina })),
       },
-      (error, response: {
+      (error: grpc.ServiceError | null, response: {
         valid?: boolean;
         poruka?: string;
         ukupno?: number;
@@ -67,7 +67,7 @@ export function validateItemsGrpc(
           poruka: response.poruka ?? "OK",
           ukupno: Number(response.ukupno ?? 0),
           stavke: (response.stavke ?? []).map((s) => ({
-            jeloId: s.jelo_id,
+            jeloId: Number(s.jelo_id ?? (s as { jeloId?: number }).jeloId),
             naziv: s.naziv,
             kolicina: s.kolicina,
             cijena: s.cijena,
@@ -84,7 +84,7 @@ export function listMenuGrpc(): Promise<
 > {
   return new Promise((resolve, reject) => {
     const client = getClient();
-    client.ListMenu({}, (error, response: { dishes?: { id: number; naziv: string; kategorija: string; cijena: number }[] } | undefined) => {
+    client.ListMenu({}, (error: grpc.ServiceError | null, response: { dishes?: { id: number; naziv: string; kategorija: string; cijena: number }[] } | undefined) => {
       client.close();
       if (error) {
         reject(error);

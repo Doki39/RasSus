@@ -1,4 +1,4 @@
-import type { Jelo, NovoJelo } from "../types";
+import type { CommunicationMode, Jelo, NovoJelo } from "../types";
 import { pool } from "./pool";
 
 function mapJelo(row: {
@@ -125,4 +125,21 @@ export async function getIzvjestaj(): Promise<{
 
 export async function pingDatabase(): Promise<void> {
   await pool.query("SELECT 1");
+}
+
+export async function getKomunikacijaMode(): Promise<CommunicationMode> {
+  const { rows } = await pool.query<{ vrijednost: string }>(
+    "SELECT vrijednost FROM postavke WHERE kljuc = 'komunikacija'",
+  );
+  const value = rows[0]?.vrijednost?.toLowerCase();
+  return value === "async" ? "async" : "sync";
+}
+
+export async function setKomunikacijaMode(mode: CommunicationMode): Promise<CommunicationMode> {
+  await pool.query(
+    `INSERT INTO postavke (kljuc, vrijednost) VALUES ('komunikacija', $1)
+     ON CONFLICT (kljuc) DO UPDATE SET vrijednost = EXCLUDED.vrijednost`,
+    [mode],
+  );
+  return mode;
 }

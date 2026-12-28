@@ -1,21 +1,39 @@
-import type { Jelo, Narudzba, NovaNarudzba, StavkaNarudzbe } from "../types";
+import type {
+  Jelo,
+  Narudzba,
+  NovaNarudzba,
+  StavkaNarudzbe,
+  StatusKuhinje,
+} from "../types";
 import { pool } from "./pool";
 
 export async function upsertJelovnikCache(jelovnik: Jelo[]): Promise<void> {
+  await replaceJelovnikCache(jelovnik);
+}
+
+export async function replaceJelovnikCache(jelovnik: Jelo[]): Promise<void> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    for (const jelo of jelovnik) {
-      await client.query(
-        `INSERT INTO jelovnik_cache (id, naziv, kategorija, cijena, azurirano)
-         VALUES ($1, $2, $3, $4, NOW())
-         ON CONFLICT (id) DO UPDATE SET
-           naziv = EXCLUDED.naziv,
-           kategorija = EXCLUDED.kategorija,
-           cijena = EXCLUDED.cijena,
-           azurirano = NOW()`,
-        [jelo.id, jelo.naziv, jelo.kategorija, jelo.cijena],
-      );
+    if (jelovnik.length === 0) {
+      await client.query("DELETE FROM jelovnik_cache");
+    } else {
+      const ids = jelovnik.map((j) => j.id);
+      await client.query("DELETE FROM jelovnik_cache WHERE NOT (id = ANY($1::int[]))", [
+        ids,
+      ]);
+      for (const jelo of jelovnik) {
+        await client.query(
+          `INSERT INTO jelovnik_cache (id, naziv, kategorija, cijena, azurirano)
+           VALUES ($1, $2, $3, $4, NOW())
+           ON CONFLICT (id) DO UPDATE SET
+             naziv = EXCLUDED.naziv,
+             kategorija = EXCLUDED.kategorija,
+             cijena = EXCLUDED.cijena,
+             azurirano = NOW()`,
+          [jelo.id, jelo.naziv, jelo.kategorija, jelo.cijena],
+        );
+      }
     }
     await client.query("COMMIT");
   } catch (error) {
@@ -90,7 +108,7 @@ export async function createNarudzba(
   try {
     await client.query("BEGIN");
     const narudzbaResult = await client.query<{ id: number }>(
-      "INSERT INTO narudzbe (ime_stola, ukupno) VALUES ($1, $2) RETURNING id",
+      "INSERT INTO narudzbe (ime_stola, ukupno, status_kuhinje) VALUES ($1, $2, 'POSLANO') RETURNING id",
       [imeStola, ukupno],
     );
     const narudzbaId = narudzbaResult.rows[0].id;
@@ -117,6 +135,7 @@ export async function createNarudzba(
       stavke,
       ukupno,
       predano_kuhinji: false,
+      status_kuhinje: "POSLANO",
     };
   } catch (error) {
     await client.query("ROLLBACK");
@@ -127,7 +146,23 @@ export async function createNarudzba(
 }
 
 export async function oznaciPredanoKuhinji(narudzbaId: number): Promise<void> {
-  await pool.query("UPDATE narudzbe SET predano_kuhinji = TRUE WHERE id = $1", [narudzbaId]);
+  await pool.query(
+    `UPDATE narudzbe
+     SET predano_kuhinji = TRUE,
+         status_kuhinje = CASE WHEN status_kuhinje = 'POSLANO' THEN 'PREDANO' ELSE status_kuhinje END
+     WHERE id = $1`,
+    [narudzbaId],
+  );
+}
+
+export async function postaviStatusKuhinje(
+  narudzbaId: number,
+  statusKuhinje: StatusKuhinje,
+): Promise<void> {
+  await pool.query(
+    `UPDATE narudzbe SET status_kuhinje = $2, predano_kuhinji = TRUE WHERE id = $1`,
+    [narudzbaId, statusKuhinje],
+  );
 }
 
 export async function getNarudzbe(): Promise<Narudzba[]> {
@@ -136,7 +171,8 @@ export async function getNarudzbe(): Promise<Narudzba[]> {
     ime_stola: string;
     ukupno: string;
     predano_kuhinji: boolean;
-  }>("SELECT id, ime_stola, ukupno, predano_kuhinji FROM narudzbe ORDER BY id DESC");
+    status_kuhinje: StatusKuhinje;
+  }>("SELECT id, ime_stola, ukupno, predano_kuhinji, status_kuhinje FROM narudzbe ORDER BY id DESC");
 
   const { rows: stavkeRows } = await pool.query<{
     narudzba_id: number;
@@ -168,6 +204,7 @@ export async function getNarudzbe(): Promise<Narudzba[]> {
     ime_stola: n.ime_stola,
     ukupno: Number(n.ukupno),
     predano_kuhinji: n.predano_kuhinji,
+    status_kuhinje: n.status_kuhinje ?? "POSLANO",
     stavke: stavkePoNarudzbi.get(n.id) ?? [],
   }));
 }

@@ -5,6 +5,8 @@ export type Jelo = {
   cijena: number;
 };
 
+export type CommunicationMode = "sync" | "async";
+
 export type NovoJelo = {
   naziv: string;
   kategorija: string;

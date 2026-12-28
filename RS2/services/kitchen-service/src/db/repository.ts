@@ -1,13 +1,34 @@
-import type { Ticket, TicketStatus } from "../types";
+import type { Ticket, TicketStavka, TicketStatus } from "../types";
 import { pool } from "./pool";
+
+function parseStavke(raw: unknown): TicketStavka[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+  return raw
+    .map((red) => {
+      const s = red as {
+        jeloId?: number;
+        jelo_id?: number;
+        naziv?: string;
+        kolicina?: number;
+      };
+      const jeloId = Number(s.jeloId ?? s.jelo_id);
+      const kolicina = Number(s.kolicina);
+      const naziv = s.naziv ?? "";
+      if (!Number.isFinite(jeloId) || !Number.isFinite(kolicina) || kolicina <= 0) {
+        return null;
+      }
+      return { jeloId, naziv, kolicina };
+    })
+    .filter((s): s is TicketStavka => s !== null);
+}
 
 function mapTicket(row: {
   id: number;
   narudzba_id: number;
   ime_stola: string;
-  jelo_id: number;
-  jelo_naziv: string;
-  kolicina: number;
+  stavke: unknown;
   status: TicketStatus;
   created_at: Date;
 }): Ticket {
@@ -15,56 +36,59 @@ function mapTicket(row: {
     id: row.id,
     narudzba_id: row.narudzba_id,
     ime_stola: row.ime_stola,
-    jelo_id: row.jelo_id,
-    jelo_naziv: row.jelo_naziv,
-    kolicina: row.kolicina,
+    stavke: parseStavke(row.stavke),
     status: row.status,
     created_at: row.created_at.toISOString(),
   };
 }
 
-export async function createTicketsFromOrder(payload: {
+export async function createTicketFromOrder(payload: {
   narudzbaId: number;
   imeStola: string;
   stavke: { jeloId: number; naziv: string; kolicina: number }[];
-}): Promise<Ticket[]> {
-  const client = await pool.connect();
-  const created: Ticket[] = [];
-  try {
-    await client.query("BEGIN");
-    for (const stavka of payload.stavke) {
-      const { rows } = await client.query(
-        `INSERT INTO tickets (narudzba_id, ime_stola, jelo_id, jelo_naziv, kolicina, status)
-         VALUES ($1, $2, $3, $4, $5, 'NOVO')
-         RETURNING id, narudzba_id, ime_stola, jelo_id, jelo_naziv, kolicina, status, created_at`,
-        [
-          payload.narudzbaId,
-          payload.imeStola,
-          stavka.jeloId,
-          stavka.naziv,
-          stavka.kolicina,
-        ],
-      );
-      created.push(mapTicket(rows[0]));
-    }
-    await client.query("COMMIT");
-    return created;
-  } catch (error) {
-    await client.query("ROLLBACK");
-    throw error;
-  } finally {
-    client.release();
+}): Promise<Ticket> {
+  if (payload.stavke.length === 0) {
+    throw new Error("Narudžba mora imati barem jednu stavku.");
   }
+
+  const stavkeJson = JSON.stringify(
+    payload.stavke.map((s) => ({
+      jeloId: s.jeloId,
+      naziv: s.naziv,
+      kolicina: s.kolicina,
+    })),
+  );
+
+  const { rows } = await pool.query(
+    `INSERT INTO tickets (narudzba_id, ime_stola, stavke, status)
+     VALUES ($1, $2, $3::jsonb, 'NOVO')
+     ON CONFLICT (narudzba_id) DO UPDATE
+       SET ime_stola = EXCLUDED.ime_stola,
+           stavke = EXCLUDED.stavke
+     RETURNING id, narudzba_id, ime_stola, stavke, status, created_at`,
+    [payload.narudzbaId, payload.imeStola, stavkeJson],
+  );
+
+  return mapTicket(rows[0]);
 }
 
 export async function getTickets(status?: TicketStatus): Promise<Ticket[]> {
   const query = status
-    ? `SELECT id, narudzba_id, ime_stola, jelo_id, jelo_naziv, kolicina, status, created_at
+    ? `SELECT id, narudzba_id, ime_stola, stavke, status, created_at
        FROM tickets WHERE status = $1 ORDER BY created_at ASC`
-  : `SELECT id, narudzba_id, ime_stola, jelo_id, jelo_naziv, kolicina, status, created_at
+    : `SELECT id, narudzba_id, ime_stola, stavke, status, created_at
        FROM tickets ORDER BY created_at ASC`;
   const params = status ? [status] : [];
   const { rows } = await pool.query(query, params);
+  return rows.map(mapTicket);
+}
+
+export async function getTicketsByNarudzbaId(narudzbaId: number): Promise<Ticket[]> {
+  const { rows } = await pool.query(
+    `SELECT id, narudzba_id, ime_stola, stavke, status, created_at
+     FROM tickets WHERE narudzba_id = $1`,
+    [narudzbaId],
+  );
   return rows.map(mapTicket);
 }
 
@@ -74,7 +98,7 @@ export async function updateTicketStatus(
 ): Promise<Ticket | null> {
   const { rows } = await pool.query(
     `UPDATE tickets SET status = $2 WHERE id = $1
-     RETURNING id, narudzba_id, ime_stola, jelo_id, jelo_naziv, kolicina, status, created_at`,
+     RETURNING id, narudzba_id, ime_stola, stavke, status, created_at`,
     [id, status],
   );
   if (!rows[0]) {

@@ -11,6 +11,9 @@ CREATE TABLE IF NOT EXISTS narudzbe (
   ime_stola TEXT NOT NULL,
   ukupno NUMERIC(10, 2) NOT NULL,
   predano_kuhinji BOOLEAN NOT NULL DEFAULT FALSE,
+  status_kuhinje TEXT NOT NULL DEFAULT 'POSLANO' CHECK (
+    status_kuhinje IN ('POSLANO', 'PREDANO', 'U_PRIPREMI', 'GOTOVO')
+  ),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 

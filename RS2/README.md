@@ -1,37 +1,68 @@
 # RS2 — Restoran RasSus (mikroservisi)
 
-Upgrade RS1: **management**, **konobari (waiter)**, **kuhinja (kitchen)**, nginx gateway, PostgreSQL po servisu, **sync** i **async** način rada.
+Upgrade RS1: **management**, **konobari (waiter)**, **kuhinja (kitchen)**, nginx API gateway, tri PostgreSQL baze, **sinkrona** (HTTP + gRPC) i **asinkrona** (RabbitMQ) komunikacija.
 
 ## Preduvjeti
 
-- Docker Desktop
-- (opcionalno) Make — na Windowsu možeš koristiti naredbe u nastavku bez Makea
+- [Docker Desktop](https://www.docker.com/products/docker-desktop/)
+- (opcionalno) **Make** — na Windowsu iste naredbe moguće i bez Makea (PowerShell / CMD); Make je dostupan npr. u Git Bashu
 
-## Pokretanje
+## Pokretanje mikroservisne aplikacije
 
-### Sinkrono (HTTP + gRPC)
-
-```bash
-cd RS2
-docker compose --env-file .env.sync up -d --build
-```
-
-Ili: `make up-sync`
-
-### Asinkrono (RabbitMQ)
+### Brzo (preporučeno)
 
 ```bash
 cd RS2
-docker compose --env-file .env.async up -d --build
+make up
 ```
 
-Ili: `make up-async`
+Bez Makea (Windows):
 
-### Zaustavi
+```powershell
+cd RS2
+docker compose up -d --build
+```
+
+Čeka se da Postgres i RabbitMQ prođu healthcheck; zatim se dižu `management-service`, `waiter-service`, `kitchen-service`, `gateway` i `frontend`.
+
+### Makefile — pregled ciljeva
+
+| Naredba | Što radi |
+|---------|----------|
+| `make help` | Ispiše sve ciljeve |
+| `make up` | `docker compose up -d --build` |
+| `make up-sync` | Pokretanje s `COMMUNICATION_MODE=sync` (datoteka `.env.sync`) |
+| `make up-async` | Pokretanje s `COMMUNICATION_MODE=async` (datoteka `.env.async`) |
+| `make down` | Zaustavi stack |
+| `make build` | Ponovni build slika |
+| `make logs` | Prati logove backend servisa i gatewaya |
+| `make restart` | Restart management + waiter + kitchen |
+| `make ps` | Status containera |
+
+### Sinkrono vs asinkrono
+
+Način rada se **trajno** drži u bazi management servisa (`postavke`, ključ `komunikacija`):
+
+| Način | Ponašanje narudžbe |
+|-------|-------------------|
+| **sync** | gRPC validacija → spremanje kod konobara → HTTP kuhinja + management |
+| **async** | gRPC validacija → spremanje → RabbitMQ `order.created` |
+
+**Promjena bez restarta Docker-a:**
+
+- Frontend (gumbi **Sinkrono** / **Asinkrono** u zaglavlju), ili
+- Postman: `PUT {{gateway_url}}/management/postavke/komunikacija` s tijelom `{ "mode": "sync" }` ili `"async"`
+
+Varijabla `COMMUNICATION_MODE` u containerima (npr. `make up-async`) je **početni fallback** dok servisi ne pročitaju postavku s managementa.
+
+### Zaustavi / očisti
 
 ```bash
-docker compose down
+make down
+# ili: docker compose down
 ```
+
+Ako Postgres pri prvom pokretanju ne inicijalizira baze: `docker compose down -v` pa ponovo `make up`.
 
 ## URL-ovi
 
@@ -39,26 +70,49 @@ docker compose down
 |--------|-----|
 | Frontend | http://localhost:5173 |
 | API Gateway | http://localhost:8080/api |
-| Management health | http://localhost:8080/api/management/health |
-| Waiter health | http://localhost:8080/api/waiter/health |
-| Kitchen health | http://localhost:8080/api/kitchen/health |
-| RabbitMQ management UI | http://localhost:15672 (guest / guest) |
-| gRPC (Postman) | `localhost:50051` — vidi ispod |
+| Management | http://localhost:8080/api/management/health |
+| Konobari (waiter) | http://localhost:8080/api/waiter/health |
+| Kuhinja (kitchen) | http://localhost:8080/api/kitchen/health |
+| RabbitMQ UI | http://localhost:15672 (guest / guest) |
+| gRPC (Postman) | `localhost:50051` — vidi Postman ispod |
 
-## Postman
+## Postman (HTTP + gRPC)
 
-1. Import: `postman/RasSus-RS2.postman_collection.json`
-2. Import environment: `postman/RasSus-RS2.postman_environment.json`
-3. **Javni workspace:** u Postmanu kreiraj workspace, importaj kolekciju, u README predaje zalijepi **Share link**.
-4. **gRPC:** Postman → New gRPC → import `proto/menu.proto` → server `localhost:50051`  
-   Za gRPC s hosta dodaj u `docker-compose.yml` pod `management-service`:
+### Javni radni prostor (obavezno za predaju)
 
-   ```yaml
-   ports:
-     - "50051:50051"
-   ```
+**Javni link:** *(zalijepi ovdje nakon sharea na Postmanu)*
 
-   (dodano može biti samo za lokalni dev / demo.)
+```text
+https://www.postman.com/...   ← Public workspace URL
+```
+
+Koraci:
+
+1. [postman.com](https://www.postman.com/) → novi **workspace** → **Share** → **Public**
+2. Import: `postman/RasSus-RS2.postman_collection.json`
+3. Import: `postman/RasSus-RS2.postman_environment.json` (odaberi **RasSus RS2 Local**)
+4. Public link workspacea kopiraj u odjeljak iznad
+
+### Kolekcija (mapa po mikroservisima)
+
+| Mapa | Sadržaj |
+|------|---------|
+| **Management (HTTP)** | health, jelovnik CRUD, izvještaji, GET/PUT `postavke/komunikacija` |
+| **Konobari / Waiter (HTTP)** | jelovnik (cache), sync menija, narudžbe (`POST` jedna narudžba = više `stavke`) |
+| **Kuhinja / Kitchen (HTTP)** | ticketi po narudžbi, PATCH status (`NOVO` → `U_PRIPREMI` → `GOTOVO`) |
+| **Management gRPC** | upute; stvarni pozivi preko Postman gRPC (proto ispod) |
+
+Sve HTTP rute idu preko gatewaya: varijabla `gateway_url` = `http://localhost:8080/api`.
+
+### gRPC (`MenuService`)
+
+1. Pokreni stack (`make up`)
+2. Postman → **New** → **gRPC**
+3. Import API: `RS2/proto/menu.proto`
+4. Server: `localhost:50051`
+5. Metode: `ListMenu`, `GetDish`, `ValidateItems`
+
+Detalji i primjer `ValidateItems`: `postman/README.md`.
 
 ## Demonstracija pada servisa
 
@@ -66,28 +120,33 @@ docker compose down
 docker compose stop management-service
 ```
 
-Konobar i dalje može slati narudžbe (cache). Pokreni ponovo: `docker compose start management-service`.
+Konobar i dalje može slati narudžbe (validacija iz cachea). Ponovno: `docker compose start management-service`.
 
 ```bash
 docker compose stop kitchen-service
 ```
 
-Nova narudžba se sprema kod konobara; u sync modu odgovor sadrži `kuhinja.ok: false`.
+Narudžba ostaje kod konobara; u **sync** modu odgovor ima `kuhinja.ok: false`.
 
-## Struktura
+## Struktura repozitorija
 
 ```text
 RS2/
 ├── docker-compose.yml
 ├── Makefile
-├── nginx/
-├── proto/menu.proto
-├── services/{management,waiter,kitchen}-service/
+├── .env.sync / .env.async      # COMMUNICATION_MODE za make up-sync / up-async
+├── nginx/                       # API gateway
+├── proto/menu.proto             # gRPC
+├── services/
+│   ├── management-service/
+│   ├── waiter-service/
+│   └── kitchen-service/
 ├── frontend_app/
 ├── postman/
 └── ARCHITECTURE.md
 ```
 
-## Rok / zadaća
+## Predaja
 
-Vidi `ARCHITECTURE.md` za sync vs async i skicu. Dodaj `architecture.png` iz diagrams.net za predaju.
+- Arhitektura i komunikacija: `ARCHITECTURE.md` (+ po uputama skripte: `architecture.png` iz diagrams.net)
+- Postman: javni workspace link u odjeljku [Javni radni prostor](#postman-http--grpc)

@@ -1,5 +1,9 @@
 import cors from "cors";
 import express from "express";
+import {
+  clearCommunicationModeCache,
+  resolveCommunicationMode,
+} from "./clients/communicationMode";
 import { zabiljeziManagementSync, predajKuhinjiSync } from "./clients/kitchenHttp";
 import { listMenuGrpc, validateItemsGrpc } from "./clients/managementGrpc";
 import {
@@ -8,25 +12,26 @@ import {
   getNarudzbe,
   oznaciPredanoKuhinji,
   pingDatabase,
+  postaviStatusKuhinje,
+  replaceJelovnikCache,
   upsertJelovnikCache,
   validateFromCache,
 } from "./db/repository";
 import { setupDatabase } from "./db/setup";
-import { consumeEvents, isAsyncMode, publishEvent } from "./messaging/rabbit";
-import type { NovaNarudzba } from "./types";
+import { consumeEvents, publishEvent } from "./messaging/rabbit";
+import type { NovaNarudzba, StatusKuhinje } from "./types";
 
 const app = express();
 const port = Number(process.env.PORT) || 3002;
-const mode = (process.env.COMMUNICATION_MODE ?? "sync").toLowerCase();
 
 app.use(cors());
 app.use(express.json());
 
-app.get("/", (_req, res) => {
+app.get("/", async (_req, res) => {
   res.json({
     servis: "waiter-service",
     uloga: "konobari",
-    komunikacija: mode,
+    komunikacija: await resolveCommunicationMode(),
     rute: ["/health", "/jelovnik", "/narudzbe"],
   });
 });
@@ -38,7 +43,7 @@ app.get("/health", async (_req, res) => {
       status: "ok",
       servis: "waiter",
       db: "connected",
-      komunikacija: mode,
+      komunikacija: await resolveCommunicationMode(),
       vrijeme: new Date().toISOString(),
     });
   } catch {
@@ -51,10 +56,26 @@ app.get("/health", async (_req, res) => {
   }
 });
 
+app.put("/internal/jelovnik", async (req, res) => {
+  const tijelo = req.body as {
+    jelovnik: { id: number; naziv: string; kategorija: string; cijena: number }[];
+  };
+  if (!Array.isArray(tijelo.jelovnik)) {
+    res.status(400).json({ greska: "Neispravan jelovnik." });
+    return;
+  }
+  try {
+    await replaceJelovnikCache(tijelo.jelovnik);
+    res.json({ azurirano: tijelo.jelovnik.length });
+  } catch {
+    res.status(500).json({ greska: "Greška pri spremanju cachea." });
+  }
+});
+
 app.post("/jelovnik/sync", async (_req, res) => {
   try {
     const jelovnik = await listMenuGrpc();
-    await upsertJelovnikCache(jelovnik);
+    await replaceJelovnikCache(jelovnik);
     res.json({ azurirano: jelovnik.length });
   } catch {
     res.status(503).json({
@@ -84,6 +105,24 @@ app.get("/jelovnik", async (_req, res) => {
   }
 });
 
+app.post("/internal/status-kuhinje", async (req, res) => {
+  const { narudzbaId, statusKuhinje } = req.body as {
+    narudzbaId: number;
+    statusKuhinje: StatusKuhinje;
+  };
+  const valjano = ["POSLANO", "PREDANO", "U_PRIPREMI", "GOTOVO"].includes(statusKuhinje);
+  if (!narudzbaId || !valjano) {
+    res.status(400).json({ greska: "Neispravan status." });
+    return;
+  }
+  try {
+    await postaviStatusKuhinje(narudzbaId, statusKuhinje);
+    res.status(200).json({ ok: true });
+  } catch {
+    res.status(500).json({ greska: "Greška pri ažuriranju statusa." });
+  }
+});
+
 app.get("/narudzbe", async (_req, res) => {
   try {
     res.json(await getNarudzbe());
@@ -101,10 +140,20 @@ app.post("/narudzbe", async (req, res) => {
     return;
   }
 
-  const ulaz = tijelo.stavke.map((s) => ({
-    jeloId: Number(s.jeloId),
-    kolicina: Number(s.kolicina),
-  }));
+  const komunikacija = await resolveCommunicationMode();
+
+  const ulaz = tijelo.stavke.map((s) => {
+    const red = s as { jeloId?: number; jelo_id?: number; kolicina: number };
+    return {
+      jeloId: Number(red.jeloId ?? red.jelo_id),
+      kolicina: Number(red.kolicina),
+    };
+  });
+
+  if (ulaz.some((s) => !Number.isFinite(s.jeloId) || s.jeloId <= 0)) {
+    res.status(400).json({ greska: "Svaka stavka mora imati valjani jeloId." });
+    return;
+  }
 
   let validacija: Awaited<ReturnType<typeof validateItemsGrpc>>;
   let izvor = "grpc";
@@ -125,7 +174,7 @@ app.post("/narudzbe", async (req, res) => {
     const narudzba = await createNarudzba(tijelo, validacija.stavke, validacija.ukupno);
 
     let kuhinja: { ok: boolean; poruka: string };
-    if (isAsyncMode()) {
+    if (komunikacija === "async") {
       await publishEvent("order.created", {
         narudzbaId: narudzba.id,
         imeStola: narudzba.ime_stola,
@@ -160,10 +209,10 @@ app.post("/narudzbe", async (req, res) => {
 
     res.status(201).json({
       ...narudzba,
-      predano_kuhinji: kuhinja.ok || isAsyncMode(),
+      predano_kuhinji: kuhinja.ok || komunikacija === "async",
       validacija_izvor: izvor,
       kuhinja,
-      komunikacija: mode,
+      komunikacija,
     });
   } catch {
     res.status(500).json({ greska: "Greška pri spremanju narudžbe." });
@@ -175,22 +224,24 @@ async function start() {
 
   try {
     const jelovnik = await listMenuGrpc();
-    await upsertJelovnikCache(jelovnik);
+    await replaceJelovnikCache(jelovnik);
   } catch {
     console.warn("Početni sync jelovnika nije uspio — koristit će se cache ili retry.");
   }
 
-  if (isAsyncMode()) {
-    await consumeEvents("menu.updated", "waiter.menu.updated", async (payload) => {
-      const data = payload as {
-        jelovnik: { id: number; naziv: string; kategorija: string; cijena: number }[];
-      };
-      await upsertJelovnikCache(data.jelovnik);
-    });
-  }
+  await consumeEvents("menu.updated", "waiter.menu.updated", async (payload) => {
+    const data = payload as {
+      jelovnik: { id: number; naziv: string; kategorija: string; cijena: number }[];
+    };
+    await replaceJelovnikCache(data.jelovnik ?? []);
+  });
+
+  await consumeEvents("settings.komunikacija", "waiter.settings.komunikacija", async () => {
+    clearCommunicationModeCache();
+  });
 
   app.listen(port, () => {
-    console.log(`Waiter HTTP na ${port}, način=${mode}`);
+    console.log(`Waiter HTTP na ${port}`);
   });
 }
 

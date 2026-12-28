@@ -1,4 +1,11 @@
-import type { Health, Izvjestaj, Jelo, Narudzba, Ticket } from "./types";
+import type {
+  CommunicationMode,
+  Health,
+  Izvjestaj,
+  Jelo,
+  Narudzba,
+  Ticket,
+} from "./types";
 
 const GATEWAY = import.meta.env.VITE_API_URL ?? "http://localhost:8080/api";
 
@@ -30,6 +37,14 @@ export function dohvatiJelovnikKonobar() {
   return getJson<Jelo[]>(`${waiter}/jelovnik`);
 }
 
+export async function syncJelovnikKonobara() {
+  const odgovor = await fetch(`${waiter}/jelovnik/sync`, { method: "POST" });
+  if (!odgovor.ok) {
+    throw new Error(`HTTP ${odgovor.status}`);
+  }
+  return odgovor.json() as Promise<{ azurirano: number }>;
+}
+
 export function dohvatiNarudzbe() {
   return getJson<Narudzba[]>(`${waiter}/narudzbe`);
 }
@@ -44,7 +59,16 @@ export async function posaljiNarudzbu(tijelo: {
     body: JSON.stringify(tijelo),
   });
   if (!odgovor.ok) {
-    throw new Error(`HTTP ${odgovor.status}`);
+    let poruka = `HTTP ${odgovor.status}`;
+    try {
+      const body = (await odgovor.json()) as { greska?: string };
+      if (body.greska) {
+        poruka = body.greska;
+      }
+    } catch {
+      /* prazan odgovor */
+    }
+    throw new Error(poruka);
   }
   return odgovor.json();
 }
@@ -71,6 +95,22 @@ export async function dodajJelo(tijelo: {
 
 export function dohvatiIzvjestaj() {
   return getJson<Izvjestaj>(`${management}/izvjestaji`);
+}
+
+export function dohvatiKomunikaciju() {
+  return getJson<{ mode: CommunicationMode }>(`${management}/postavke/komunikacija`);
+}
+
+export async function postaviKomunikaciju(mode: CommunicationMode) {
+  const odgovor = await fetch(`${management}/postavke/komunikacija`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ mode }),
+  });
+  if (!odgovor.ok) {
+    throw new Error(`HTTP ${odgovor.status}`);
+  }
+  return odgovor.json() as Promise<{ mode: CommunicationMode }>;
 }
 
 export function dohvatiTickets(status?: string) {

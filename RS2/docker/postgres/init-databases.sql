@@ -1,0 +1,3 @@
+CREATE DATABASE management;
+CREATE DATABASE waiter;
+CREATE DATABASE kitchen;

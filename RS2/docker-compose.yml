@@ -7,7 +7,7 @@ services:
       POSTGRES_DB: postgres
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres/init-databases.sh:/docker-entrypoint-initdb.d/init-databases.sh:ro
+      - ./docker/postgres/init-databases.sql:/docker-entrypoint-initdb.d/01-init-databases.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -34,9 +34,9 @@ services:
       PORT: 3001
       GRPC_PORT: 50051
       DATABASE_URL: postgresql://postgres:postgres@postgres:5432/management
-      COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       PROTO_PATH: /proto/menu.proto
+      WAITER_HTTP_URL: http://waiter-service:3002
     depends_on:
       postgres:
         condition: service_healthy
@@ -49,8 +49,8 @@ services:
       dockerfile: services/waiter-service/Dockerfile
     environment:
       PORT: 3002
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/waiter
       COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/waiter
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
       MANAGEMENT_GRPC_URL: management-service:50051
       MANAGEMENT_HTTP_URL: http://management-service:3001
@@ -70,9 +70,11 @@ services:
       dockerfile: services/kitchen-service/Dockerfile
     environment:
       PORT: 3003
-      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/kitchen
       COMMUNICATION_MODE: ${COMMUNICATION_MODE:-sync}
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/kitchen
       RABBITMQ_URL: amqp://guest:guest@rabbitmq:5672
+      MANAGEMENT_HTTP_URL: http://management-service:3001
+      WAITER_HTTP_URL: http://waiter-service:3002
     depends_on:
       postgres:
         condition: service_healthy

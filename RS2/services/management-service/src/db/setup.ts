@@ -11,6 +11,11 @@ export async function setupDatabase(): Promise<void> {
   const { rows } = await pool.query<{ count: string }>(
     "SELECT COUNT(*)::text AS count FROM jelovnik",
   );
+  await pool.query(
+    `INSERT INTO postavke (kljuc, vrijednost) VALUES ('komunikacija', 'sync')
+     ON CONFLICT (kljuc) DO NOTHING`,
+  );
+
   if (Number(rows[0].count) === 0) {
     for (const jelo of pocetniJelovnik) {
       await pool.query(

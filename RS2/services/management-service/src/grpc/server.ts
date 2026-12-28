@@ -11,7 +11,7 @@ const protoPath =
   process.env.PROTO_PATH ?? path.join(__dirname, "../../../../proto/menu.proto");
 
 const packageDefinition = protoLoader.loadSync(protoPath, {
-  keepCase: false,
+  keepCase: true,
   longs: String,
   enums: String,
   defaults: true,
@@ -19,7 +19,7 @@ const packageDefinition = protoLoader.loadSync(protoPath, {
 });
 
 const menuProto = grpc.loadPackageDefinition(packageDefinition) as grpc.GrpcObject;
-const menuPackage = menuProto.menu as {
+const menuPackage = menuProto.menu as unknown as {
   MenuService: { service: grpc.ServiceDefinition };
 };
 
@@ -53,15 +53,15 @@ async function getDish(
 
 async function validateItems(
   call: grpc.ServerUnaryCall<
-    { stavke: { jelo_id: number; kolicina: number }[] },
+    { stavke: { jelo_id?: number; jeloId?: number; kolicina: number }[] },
     unknown
   >,
   callback: grpc.sendUnaryData<unknown>,
 ): Promise<void> {
   try {
     const stavke = (call.request.stavke ?? []).map((s) => ({
-      jeloId: s.jelo_id,
-      kolicina: s.kolicina,
+      jeloId: Number(s.jelo_id ?? s.jeloId),
+      kolicina: Number(s.kolicina),
     }));
     const result = await validateStavke(stavke);
     callback(null, {

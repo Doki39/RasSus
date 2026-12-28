@@ -1,10 +1,8 @@
 CREATE TABLE IF NOT EXISTS tickets (
   id SERIAL PRIMARY KEY,
-  narudzba_id INTEGER NOT NULL,
+  narudzba_id INTEGER NOT NULL UNIQUE,
   ime_stola TEXT NOT NULL,
-  jelo_id INTEGER NOT NULL,
-  jelo_naziv TEXT NOT NULL,
-  kolicina INTEGER NOT NULL CHECK (kolicina > 0),
+  stavke JSONB NOT NULL,
   status TEXT NOT NULL DEFAULT 'NOVO' CHECK (status IN ('NOVO', 'U_PRIPREMI', 'GOTOVO')),
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );

@@ -1,27 +1,30 @@
 import cors from "cors";
 import express from "express";
+import { aggregateNarudzbaStatus } from "./aggregateStatus";
+import { obavijestiWaiterStatus } from "./clients/waiterHttp";
+import { resolveCommunicationMode } from "./clients/communicationMode";
 import {
-  createTicketsFromOrder,
+  createTicketFromOrder,
   getTickets,
+  getTicketsByNarudzbaId,
   pingDatabase,
   updateTicketStatus,
 } from "./db/repository";
 import { setupDatabase } from "./db/setup";
-import { consumeEvents, isAsyncMode } from "./messaging/rabbit";
+import { consumeEvents } from "./messaging/rabbit";
 import type { TicketStatus } from "./types";
 
 const app = express();
 const port = Number(process.env.PORT) || 3003;
-const mode = (process.env.COMMUNICATION_MODE ?? "sync").toLowerCase();
 
 app.use(cors());
 app.use(express.json());
 
-app.get("/", (_req, res) => {
+app.get("/", async (_req, res) => {
   res.json({
     servis: "kitchen-service",
     uloga: "kuhinja",
-    komunikacija: mode,
+    komunikacija: await resolveCommunicationMode(),
     rute: ["/health", "/tickets"],
   });
 });
@@ -33,7 +36,7 @@ app.get("/health", async (_req, res) => {
       status: "ok",
       servis: "kitchen",
       db: "connected",
-      komunikacija: mode,
+      komunikacija: await resolveCommunicationMode(),
       vrijeme: new Date().toISOString(),
     });
   } catch {
@@ -67,6 +70,9 @@ app.patch("/tickets/:id/status", async (req, res) => {
       res.status(404).json({ greska: "Ticket nije pronađen." });
       return;
     }
+    const svi = await getTicketsByNarudzbaId(ticket.narudzba_id);
+    const statusKuhinje = aggregateNarudzbaStatus(svi);
+    await obavijestiWaiterStatus(ticket.narudzba_id, statusKuhinje);
     res.json(ticket);
   } catch {
     res.status(500).json({ greska: "Greška pri ažuriranju." });
@@ -84,8 +90,10 @@ app.post("/internal/tickets", async (req, res) => {
     return;
   }
   try {
-    const tickets = await createTicketsFromOrder(tijelo);
-    res.status(201).json({ tickets });
+    const ticket = await createTicketFromOrder(tijelo);
+    const statusKuhinje = aggregateNarudzbaStatus([ticket]);
+    await obavijestiWaiterStatus(tijelo.narudzbaId, statusKuhinje);
+    res.status(201).json({ ticket });
   } catch {
     res.status(500).json({ greska: "Greška pri kreiranju ticketova." });
   }
@@ -94,23 +102,23 @@ app.post("/internal/tickets", async (req, res) => {
 async function start() {
   await setupDatabase();
 
-  if (isAsyncMode()) {
-    await consumeEvents("order.created", "kitchen.order.created", async (payload) => {
-      const data = payload as {
-        narudzbaId: number;
-        imeStola: string;
-        stavke: { jeloId: number; naziv: string; kolicina: number }[];
-      };
-      await createTicketsFromOrder({
-        narudzbaId: data.narudzbaId,
-        imeStola: data.imeStola,
-        stavke: data.stavke,
-      });
+  await consumeEvents("order.created", "kitchen.order.created", async (payload) => {
+    const data = payload as {
+      narudzbaId: number;
+      imeStola: string;
+      stavke: { jeloId: number; naziv: string; kolicina: number }[];
+    };
+    const ticket = await createTicketFromOrder({
+      narudzbaId: data.narudzbaId,
+      imeStola: data.imeStola,
+      stavke: data.stavke,
     });
-  }
+    const statusKuhinje = aggregateNarudzbaStatus([ticket]);
+    await obavijestiWaiterStatus(data.narudzbaId, statusKuhinje);
+  });
 
   app.listen(port, () => {
-    console.log(`Kitchen HTTP na ${port}, način=${mode}`);
+    console.log(`Kitchen HTTP na ${port}`);
   });
 }
 

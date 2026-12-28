@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "RasSus RS2 Mikroservisi",
-    "description": "Management, Konobari (waiter), Kuhinja (kitchen). HTTP preko nginx gatewaya. gRPC: Management MenuService (localhost:50051).",
+    "description": "RasSus RS2 mikroservisi.\n\nHTTP: sve preko gatewaya (varijabla gateway_url = http://localhost:8080/api).\n- Management — jelovnik, izvještaji, postavke komunikacije\n- Waiter — cache jelovnik, narudžbe (POST jedna narudžba = niz stavke)\n- Kitchen — ticketi po narudžbi, status pripreme\n\ngRPC: Management MenuService — import proto RS2/proto/menu.proto, server localhost:50051 (ListMenu, GetDish, ValidateItems). Vidi postman/README.md i RS2/README.md.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -57,6 +57,37 @@
           "request": {
             "method": "GET",
             "url": "{{gateway_url}}/management/izvjestaji"
+          }
+        },
+        {
+          "name": "GET Komunikacija (sync/async)",
+          "request": {
+            "method": "GET",
+            "url": "{{gateway_url}}/management/postavke/komunikacija"
+          }
+        },
+        {
+          "name": "PUT Komunikacija async",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"async\"\n}"
+            },
+            "url": "{{gateway_url}}/management/postavke/komunikacija"
+          }
+        },
+        {
+          "name": "PUT Komunikacija sync",
+          "request": {
+            "method": "PUT",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"mode\": \"sync\"\n}"
+            },
+            "url": "{{gateway_url}}/management/postavke/komunikacija"
           }
         }
       ]

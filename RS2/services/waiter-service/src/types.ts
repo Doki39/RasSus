@@ -13,12 +13,15 @@ export type StavkaNarudzbe = {
   ukupno: number;
 };
 
+export type StatusKuhinje = "POSLANO" | "PREDANO" | "U_PRIPREMI" | "GOTOVO";
+
 export type Narudzba = {
   id: number;
   ime_stola: string;
   stavke: StavkaNarudzbe[];
   ukupno: number;
   predano_kuhinji: boolean;
+  status_kuhinje: StatusKuhinje;
 };
 
 export type NovaNarudzba = {

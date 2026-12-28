@@ -13,23 +13,32 @@ export type StavkaNarudzbe = {
   ukupno: number;
 };
 
+export type StatusKuhinje = "POSLANO" | "PREDANO" | "U_PRIPREMI" | "GOTOVO";
+
 export type Narudzba = {
   id: number;
   ime_stola: string;
   stavke: StavkaNarudzbe[];
   ukupno: number;
   predano_kuhinji?: boolean;
+  status_kuhinje?: StatusKuhinje;
+};
+
+export type TicketStavka = {
+  jeloId: number;
+  naziv: string;
+  kolicina: number;
 };
 
 export type Ticket = {
   id: number;
   narudzba_id: number;
   ime_stola: string;
-  jelo_id: number;
-  jelo_naziv: string;
-  kolicina: number;
+  stavke: TicketStavka[];
   status: "NOVO" | "U_PRIPREMI" | "GOTOVO";
 };
+
+export type CommunicationMode = "sync" | "async";
 
 export type Health = {
   status: string;
